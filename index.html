@@ -408,7 +408,7 @@ const FIREBASE_CONFIG = {
   appId: "1:830387988854:web:85d1c46b3f4f374214b257"
 };
 const COL = { sch:"andongApp_schedule", flow:"andongApp_flow", places:"andongApp_places", rndp:"andongApp_rndPlaces", notes:"andongApp_notes", phones:"andongApp_phones" };
-const ADMIN_ID = "goodbab", ADMIN_PW = "REMOVED", ADMIN_EMAIL = "goodbab@andong-trip.app";
+const ADMIN_ID = "goodbab", ADMIN_EMAIL = "goodbab@andong-trip.app"; // 관리자 비밀번호는 코드에 두지 않고, 입력한 값으로 Firebase가 직접 확인합니다
 const DEMO = location.protocol === "file:" || /[?&]demo/.test(location.search);
 
 /* ═══════════════ 초기 데이터 (엑셀 반영) ═══════════════ */
@@ -624,17 +624,11 @@ const store = {
     if(DEMO) return demoDB.notes[pid]||null;
     const d = await db.collection(COL.notes).doc(pid).get(); return d.exists? d.data(): null;
   },
-  async adminLogin(){
+  async adminLogin(pw){
     if(DEMO) return true;
-    const pw=ADMIN_PW+"andong";
-    try{ await auth.signInWithEmailAndPassword(ADMIN_EMAIL, pw); return true; }
-    catch(e){
-      if(["auth/user-not-found","auth/invalid-credential","auth/wrong-password"].includes(e.code)){
-        try{ await auth.createUserWithEmailAndPassword(ADMIN_EMAIL, pw); return true; }
-        catch(e2){ if(e2.code==="auth/email-already-in-use") throw e; throw e2; }
-      }
-      throw e;
-    }
+    // 입력한 비밀번호로만 로그인. 계정을 자동으로 만들지 않음 (관리자 계정은 Firebase 콘솔에서 만듦)
+    await auth.signInWithEmailAndPassword(ADMIN_EMAIL, pw+"andong");
+    return true;
   },
   async adminLogout(){ if(DEMO) return; await auth.signOut(); await auth.signInAnonymously().catch(()=>{}); },
   isAdminSession(){ return !DEMO && auth?.currentUser?.email===ADMIN_EMAIL; },
@@ -1094,9 +1088,14 @@ $("btnAdminOpen").onclick=()=>{
   const m=openModal({title:"관리자 로그인", body:wrap, onShow:()=>{ $("admId").focus(); $("admPw").addEventListener("keydown",e=>{ if(e.key==="Enter") $("mfoot .pri").click(); }); },
     buttons:[{label:"취소",cls:"ghost",onClick:()=>closeModal(m)},{label:"로그인",cls:"pri",onClick:async()=>{
       const err=$("admErr"); err.classList.remove("on");
-      if($("admId").value.trim()!==ADMIN_ID || $("admPw").value!==ADMIN_PW){ err.textContent="아이디 또는 비밀번호가 올바르지 않습니다"; err.classList.add("on"); return; }
-      try{ await store.adminLogin(); closeModal(m); await enterAdmin(); }
-      catch(e){ err.textContent="관리자 인증 실패: "+(e.code||e.message); err.classList.add("on"); }
+      const pw=$("admPw").value;
+      if($("admId").value.trim()!==ADMIN_ID || !pw){ err.textContent="아이디 또는 비밀번호가 올바르지 않습니다"; err.classList.add("on"); return; }
+      try{ await store.adminLogin(pw); closeModal(m); await enterAdmin(); }
+      catch(e){
+        const c=(e&&e.code)||"";
+        err.textContent=(c.includes("invalid-credential")||c.includes("wrong-password")||c.includes("user-not-found"))?"아이디 또는 비밀번호가 올바르지 않습니다":"관리자 인증 실패: "+(c||e.message);
+        err.classList.add("on");
+      }
     }}]});
 };
 async function enterAdmin(){
